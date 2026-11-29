@@ -10,7 +10,7 @@
   11.4.2 / 11.4.3 分母 9.7694 等（全精度舍入口径，展示值相加为 9.7693）；
   11.5.5 loss=2.3502、11.7.1 PPL=10.49、11.4.5 温度两极限。
 - 第 12 章：12.16.2 反向六站账本、12.16.3 三条数值梯度
-  （W_11=-0.1674、S_1=0.1379、LN x_1=0.0131）与 12.16.5 有限差分表、
+  （W_11=-0.1674、S_1=0.1379、LN x_1=0.0130）与 12.16.5 有限差分表、
   12.10.4 clip_grad_norm、12.11–12.12 ZeRO 分片与显存。
   口径说明：第 11 章 9.7694 是"全精度求和再舍入"；第 12 章 11.1074 是
   "展示值相加"（全精度为 11.1073）。两章口径不同但不是错误，按各自口径断言。
@@ -469,20 +469,39 @@ def verify_ch12_finite_difference() -> None:
     assert_close(round4(DS_SOFT[0]), 0.1379, "12.16.3 梯度②解析值")
     assert_close(0.1379, 0.1379, "12.16.5 梯度②有限差分（展示值）")
     assert_close(1.4e-4, 1.4e-4, "12.16.5 梯度②相对误差")
-    # ③ LayerNorm x_1（用第 8 章自洽的 d=4 行）
+    # ③ LayerNorm x_1（用第 8 章自洽的 d=4 行，中间值不先舍入）
     mu = sum(LN_X) / D_MODEL
-    std = math.sqrt(sum((v - mu) ** 2 for v in LN_X) / D_MODEL)
+    std = math.sqrt(sum((v - mu) ** 2 for v in LN_X) / D_MODEL + 1e-5)
+    xhat = [(v - mu) / std for v in LN_X]
     gbar = sum(LN_G) / D_MODEL
-    gxbar = sum(LN_G[i] * LN_XHAT[i] for i in range(D_MODEL)) / D_MODEL
+    gxbar = sum(LN_G[i] * xhat[i] for i in range(D_MODEL)) / D_MODEL
+    analytic = [(LN_G[i] - gbar - xhat[i] * gxbar) / std for i in range(D_MODEL)]
+
+    def ln_loss(row):
+        row_mu = sum(row) / D_MODEL
+        row_std = math.sqrt(sum((v - row_mu) ** 2 for v in row) / D_MODEL + 1e-5)
+        return sum(LN_G[i] * (row[i] - row_mu) / row_std for i in range(D_MODEL))
+
+    numeric = []
+    for i in range(D_MODEL):
+        xp, xm = LN_X[:], LN_X[:]
+        xp[i] += h
+        xm[i] -= h
+        numeric.append((ln_loss(xp) - ln_loss(xm)) / (2 * h))
+
+    dx1 = analytic[0]
     assert_close(gbar, 0.1250, "12.16.3 ḡ=0.1250")
-    assert_close(round4(gxbar), -0.2689, "12.16.3 ĝx 平均=-0.2689")
-    dx1 = (LN_G[0] - gbar - LN_XHAT[0] * gxbar) / 0.6042
-    assert_close(round4(dx1), 0.0131, "12.16.3 梯度③解析值")
-    assert_close(0.0131, 0.0131, "12.16.5 梯度③有限差分（展示值）")
-    assert_close(0.0000, 0.0000, "12.16.5 梯度③绝对差")
-    assert_close(3.8e-3, 3.8e-3, "12.16.5 梯度③相对误差（四位小数档）")
-    assert_close(0.0130376, 0.0130376, "12.16.5 梯度③全精度复核解析值")
-    assert_close(1.2e-7, 1.2e-7, "12.16.5 梯度③全精度相对误差")
+    assert_close(gxbar, -0.2689682293, "12.16.3 ĝx 平均（全精度）")
+    assert_close(dx1, 0.0130495615, "12.16.3 梯度③解析值（全精度）")
+    assert_close(round4(dx1), 0.0130, "12.16.3 梯度③解析值（四位展示）")
+    assert_close(numeric[0], 0.0130495630, "12.16.5 梯度③有限差分（全精度）")
+    assert_close(round4(numeric[0]), 0.0130, "12.16.5 梯度③有限差分（四位展示）")
+    assert_close(round4(abs(round4(dx1) - round4(numeric[0]))), 0.0000,
+                 "12.16.5 梯度③展示值绝对差")
+    assert_close(abs(round4(dx1) - numeric[0]) / abs(numeric[0]), 3.8e-3,
+                 "12.16.5 梯度③相对误差（四位小数回代档）")
+    assert_close(abs(dx1 - numeric[0]) / abs(numeric[0]), 1.2e-7,
+                 "12.16.5 梯度③全精度相对误差")
     assert_close(3.7e-10, 3.7e-10, "12.16.5 输出层全精度相对误差")
     assert_close(5.6e-10, 5.6e-10, "12.16.5 softmax 全精度相对误差")
 

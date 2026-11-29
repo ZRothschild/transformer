@@ -2,7 +2,7 @@
 """第 13 章《微调与对齐：SFT、LoRA/QLoRA、RLHF、DPO、GRPO》复算脚本（第 5 批）。
 
 对应正文与手算表（数值来源均为 13_微调与对齐.md，并经 /tmp/snapshots.md 复核）：
-- 13.2.2–13.2.4：SFT 8 位置表，掩码只算后 5 位，loss 0.3125→0.1700，差 0.1425。
+- 13.2.2–13.2.4：SFT 9 位置表（含 `<BOS>`），掩码只算后 5 位，loss 0.3125→0.1700，差 0.1425。
 - 13.3.3–13.3.4：LoRA r=1、α=2、缩放 α/r=2；A(4×1)、B(1×4) 逐格，
   ΔW 与 W' 全表，"我"的新输出 h'=[-0.05,0.15,-0.1,0.3]；
   真实规模 65536/16777216=0.39%。
@@ -67,14 +67,14 @@ def sigmoid(z: float) -> float:
     return 1.0 / (1.0 + math.exp(-z))
 
 
-# ---------------- 13.2 SFT 8 位置表 ----------------
-SFT_PROBS = [0.5379, 0.5770, 0.6188, 0.8187,
+# ---------------- 13.2 SFT 9 位置表 ----------------
+SFT_PROBS = [0.7316, 0.5379, 0.5770, 0.6188, 0.8187,
              0.8607, 0.9048, 0.9512, 0.7047]
-SFT_NEGLOG = [0.6201, 0.5499, 0.4800, 0.2000,
+SFT_NEGLOG = [0.3125, 0.6201, 0.5499, 0.4800, 0.2000,
               0.1500, 0.1000, 0.0500, 0.3500]
-SFT_MASK = [0, 0, 0, 1, 1, 1, 1, 1]
-SFT_INPUT_TOKENS = ["我", "爱", "学习", "AI", "I", "love", "learning", "AI"]
-SFT_LABEL_TOKENS = ["爱", "学习", "AI", "I", "love", "learning", "AI", "<EOS>"]
+SFT_MASK = [0, 0, 0, 0, 1, 1, 1, 1, 1]
+SFT_INPUT_TOKENS = ["<BOS>", "我", "爱", "学习", "AI", "I", "love", "learning", "AI"]
+SFT_LABEL_TOKENS = ["我", "爱", "学习", "AI", "I", "love", "learning", "AI", "<EOS>"]
 
 # ---------------- 13.3 LoRA ----------------
 LORA_A = [1.0, 0.5, 0.25, -1.0]
@@ -125,15 +125,16 @@ GRPO_TERM = [0.4243, -0.2828, 0.0000, 0.0000]
 
 
 def verify_sft_masked_loss() -> None:
-    """13.2.2–13.2.4：8 位置表、掩码、两种 loss 及差值。"""
-    assert_equal(len(SFT_PROBS), 8, "13.2.2 SFT 序列 8 个位置")
-    assert_equal(SFT_INPUT_TOKENS[3], "AI", "13.2.2 位置 4 是提示末词 AI")
-    assert_equal(SFT_LABEL_TOKENS[7], "<EOS>", "13.2.2 第 8 位标签 <EOS>")
+    """13.2.2–13.2.4：9 位置表、掩码、两种 loss 及差值。"""
+    assert_equal(len(SFT_PROBS), 9, "13.2.2 SFT 序列 9 个位置")
+    assert_equal(SFT_INPUT_TOKENS[0], "<BOS>", "13.2.2 位置 1 是 <BOS>")
+    assert_equal(SFT_INPUT_TOKENS[4], "AI", "13.2.2 位置 5 是提示末词 AI")
+    assert_equal(SFT_LABEL_TOKENS[8], "<EOS>", "13.2.2 第 9 位标签 <EOS>")
     assert_equal(sum(SFT_MASK), 5, "13.2.2 计入 loss 的 5 个回答位置")
     assert_close([round4(-math.log(p)) for p in SFT_PROBS], SFT_NEGLOG,
-                 "13.2.3 八个 -ln p")
-    assert_close(round4(sum(SFT_NEGLOG) / 8), 0.3125, "13.2.3 不加掩码 loss")
-    answer_loss = [SFT_NEGLOG[i] for i in range(8) if SFT_MASK[i] == 1]
+                 "13.2.3 九个 -ln p")
+    assert_close(round4(sum(SFT_NEGLOG) / 9), 0.3125, "13.2.3 不加掩码 loss")
+    answer_loss = [SFT_NEGLOG[i] for i in range(9) if SFT_MASK[i] == 1]
     assert_close(answer_loss, [0.2000, 0.1500, 0.1000, 0.0500, 0.3500],
                  "13.2.3 五个回答位置损失")
     assert_close(round4(sum(answer_loss) / 5), 0.1700, "13.2.3 加掩码 loss")
@@ -170,6 +171,8 @@ def verify_lora_low_rank() -> None:
     assert_equal(total, 16777216, "13.3.3 原权重参数 16777216")
     assert_close(round(trainable / total, 4), 0.0039, "13.3.3 占比 0.39%")
     assert_close(round(trainable / total * 100, 2), 0.39, "13.3.3 百分比 0.39%")
+    assert_equal((2 * 4096 * 4096, (2 * 4096 * 4096) // total),
+                 (33554432, 2), "13.3.6 r=4096 时 LoRA 参数为全参的 2 倍")
 
 
 def verify_qlora_double_quant() -> None:

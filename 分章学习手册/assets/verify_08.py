@@ -12,8 +12,8 @@
 - 8.5.2：Pre-LN 首行 [-1.0736, 0.6832, -0.8784, 1.2688] 与加 Z 后的输出。
 - 8.7.6–8.7.8：4×4 雅可比 J（第三批"雅可比打通"修订版），对称、行和 0、
   迹 (d-2)/s；正文只算一个 4×4 块，16×16 结构按"四块沿对角排布"断言。
-- 8.7.9（第三批"∂L/∂x₄ 口径说明"修订版）：展示 J 逐格相乘得 0.1434，
-  展示 x̂ 配未舍入 J 得 0.1433，两个口径分别断言，不互相覆盖。
+- 8.7.9：展示 J 逐格乘加得第 4 分量 0.14335→0.1434；从原始行出发
+  全精度独立复算得 0.1433978007→0.1434，两种口径分别断言。
 - 8.7.12：中心差分 h=1e-4；全精度相对误差 ~1e-7（判据 <1e-4），
   与正文 8.7.12 表中展示值 0.0130 / -0.1695 / 0.0130 / 0.1434 对齐。
 
@@ -111,7 +111,8 @@ J_EXPECTED = [
     [-0.8218, -0.0738, 0.8333, 0.0623],
     [0.0623, -0.8105, 0.0623, 0.6859],
 ]
-GRAD_X_EXPECTED = [0.0131, -0.1696, 0.0131, 0.1433]  # 式 (8-22) 全精度口径
+GRAD_X_EXPECTED = [0.0131, -0.1696, 0.0131, 0.1434]  # 式 (8-22)：展示 J 逐格乘加
+GRAD_X_FULL_EXPECTED = [0.0130, -0.1695, 0.0130, 0.1434]  # 原始行全精度复算
 GRAD_GAMMA_EXPECTED = [-0.3972, -0.1655, -0.3972, -0.1159]
 GRAD_BETA_EXPECTED = [0.4000, -0.2000, 0.4000, -0.1000]
 
@@ -277,28 +278,27 @@ def verify_ln_jacobian() -> None:
 
 
 def verify_ln_backprop() -> None:
-    """8.7.9–8.7.10：∂L/∂γ、∂L/∂β、∂L/∂x 双口径（0.1434 / 0.1433）。"""
+    """8.7.9–8.7.10：∂L/∂γ、∂L/∂β、∂L/∂x 的展示 J 与全精度复算。"""
     xhat = LN_EXPECTED[0]
     grad_gamma = [round4(g * t) for g, t in zip(G, xhat)]
     assert_close(grad_gamma, GRAD_GAMMA_EXPECTED, "8.7.10 式 (8-24) ∂L/∂γ 逐格")
     # ∂L/∂β=g 的逐格断言放在 verify_finite_difference 中由中心差分现算复核
 
-    # 全精度口径：用展示 x̂ 配未舍入 J（不再把每格先压成四位小数）
-    j_raw = jacobian_unrounded(xhat, ROW_STATS_EXPECTED[0][2])
-    grad_full = matvec_column(j_raw, G)
-    assert_close([round4(v) for v in grad_full], GRAD_X_EXPECTED,
-                 "8.7.9 式 (8-22) ∂L/∂x 全精度口径逐格")
-    assert_close(round4(grad_full[3]), 0.1433, "8.7.9 第 4 分量全精度值 0.1433")
-    assert_close(round4(grad_full[0]), 0.0131, "8.7.9 第 1 分量全精度 0.0131（未舍入约 0.01313）")
-
-    # 展示口径：先把 J 每格按四位小数展示，再逐格相乘相加
+    # 式 (8-22) 的手算口径：展示 J 逐格乘加，最后保留四位小数。
     grad_disp = matvec_column(J_EXPECTED, G)
-    assert_close(round4(grad_disp[3]), 0.1434, "8.7.9 展示 J 逐格算得 ∂L/∂x₄=0.1434")
-    assert_close(round4(grad_disp[3] - grad_full[3]), 0.0001,
-                 "8.7.9 展示 0.1434 与全精度 0.1433 的口径差 0.0001")
-    assert_equal(0.1434 > 0.1433, True, "8.7.9 展示口径比全精度口径大")
-    assert_close(round4(sum(GRAD_X_EXPECTED)), -0.0001,
-                 "8.7.9 自检 ∂L/∂x 分量和≈0（整体平移不变）")
+    assert_close([round4(v) for v in grad_disp], GRAD_X_EXPECTED,
+                 "8.7.9 式 (8-22) 展示 J 逐格乘加")
+    assert_close(grad_disp[3], 0.14335, "8.7.9 第 4 分量展示 J 逐项乘加原值")
+    assert_close(round4(grad_disp[3]), 0.1434, "8.7.9 第 4 分量展示 J 结果 0.1434")
+
+    # 独立口径：从原始行出发，均值、方差、s、x̂ 与 J 均不提前舍入。
+    grad_full = _analytic_grad_full(S_EXPECTED[0], EPS)
+    assert_close([round4(v) for v in grad_full], GRAD_X_FULL_EXPECTED,
+                 "8.7.9 原始行全精度 ∂L/∂x 逐格")
+    assert_close(grad_full[3], 0.1433978007, "8.7.9 第 4 分量全精度原值")
+    assert_close(round4(grad_full[3]), 0.1434, "8.7.9 第 4 分量全精度结果 0.1434")
+    assert_close(round4(sum(GRAD_X_EXPECTED)), 0.0000,
+                 "8.7.9 自检 ∂L/∂x 分量和为 0（整体平移不变）")
 
 
 def _loss_for_fd(row, eps):
@@ -347,10 +347,9 @@ def verify_finite_difference() -> None:
                  "8.7.12 全精度中心差分（四位展示）")
     assert_close(numeric, [0.0130, -0.1695, 0.0130, 0.1434],
                  "8.7.12 正文表有限差分列逐格")
-    grad_disp_xhat = matvec_column(jacobian_unrounded(LN_EXPECTED[0],
-                                                     ROW_STATS_EXPECTED[0][2]), G)
-    assert_close([round4(v) for v in grad_disp_xhat], GRAD_X_EXPECTED,
-                 "8.7.12 正文表解析梯度列逐格")
+    grad_disp = matvec_column(J_EXPECTED, G)
+    assert_close([round4(v) for v in grad_disp], GRAD_X_EXPECTED,
+                 "8.7.12 正文式 (8-22) 展示 J 解析梯度列逐格")
     for j, r in enumerate(rel):
         assert_equal(r < 1e-4, True, f"8.7.12 判据：全精度 ∂L/∂x{j+1} 相对误差 <1e-4")
         assert_equal(r < 1e-6, True, f"8.7.12 全精度 ∂L/∂x{j+1} 相对误差 ~1e-7")

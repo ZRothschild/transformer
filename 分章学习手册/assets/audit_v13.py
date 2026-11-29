@@ -5,7 +5,7 @@
 检查项：
   A 分章与合订本逐字一致（调用 rebuild --check）
   B anchor 唯一、TOC 链接全部有落点、TOC 条数 == anchor 数
-  C 章数连续 1–16，每章 z 型固定件 7（15 章例外 3）
+  C 章数连续 1–16，每章 z 型固定件 7（第 15 章已补齐）
   D 正文引用的 X.Y / X.Y.Z 节号在文中真实存在
   E 数值基线与关键数值未被改动
   F v1.3 新增内容全部落位
@@ -61,7 +61,7 @@ def main() -> None:
     chapters = sorted({int(m) for m in re.findall(r'id="ch(\d+)"', text)})
     ok(chapters == list(range(1, 17)), "章节编号连续 1–16", str(chapters))
     zc = Counter(int(m[0]) for m in re.findall(r'id="ch(\d+)-z(\d+)"', text))
-    expect = {**{i: 7 for i in range(1, 15)}, 15: 3, 16: 7}
+    expect = {i: 7 for i in range(1, 17)}
     bad = {k: (zc.get(k, 0), v) for k, v in expect.items() if zc.get(k, 0) != v}
     ok(not bad, "各章 z 型固定件数量正确", str(bad))
 
@@ -76,7 +76,7 @@ def main() -> None:
     print("\nE. 数值基线与关键数值")
     for token, want in [
         ("$V=11$", 1), ("d_{\\text{model}}=4", 1), ("580", 1),
-        ("0.352", 1), ("2.5738", 1), ("0.5374", 1), ("final LN", 1),
+        ("0.352", 1), ("2.5424", 1), ("0.5374", 1), ("final LN", 1),
     ]:
         ok(text.count(token) >= want, f"关键串存在：{token}（{text.count(token)} 次）")
     ok("16.2532" not in text and "$V=12$" not in text, "未出现第二套数值基线")
@@ -92,7 +92,7 @@ def main() -> None:
         ("附录 A 入口（6 章）", "见书末**附录 A** 的 A.5 节"),
         ("附录 A 入口（8 章）", "见书末**附录 A** 的 A.7 节"),
         ("附录 A 入口（15 章）", "见书末**附录 A** 的 A.13 节"),
-        ("附录 A 已入书", "# 附录 A｜代码实战：14 个可跑的复算实验"),
+        ("附录 A 已入书", "# 附录 A｜代码实战：13 个可跑的复算实验"),
         ("定位说明", "**定位说明**"),
     ]
     for label, token in checks:
@@ -126,7 +126,7 @@ def main() -> None:
     toc_into_app = [t for t in re.findall(r"\]\(#(appA[^)]*)\)", text)]
     ok(len(toc_into_app) == len(app_anchors),
        f"附录每个小节都有目录条目（{len(toc_into_app)} vs {len(app_anchors)}）")
-    ok(text.rstrip().endswith("不要直接改数值基线。"), "书末即附录 A 结尾（无残章）")
+    ok(text.rstrip().endswith("不要只改单处。"), "书末即附录 A 结尾（无残章）")
 
     print("\n" + "=" * 56)
     if fails:

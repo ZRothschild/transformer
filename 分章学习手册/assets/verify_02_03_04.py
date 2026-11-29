@@ -5,7 +5,8 @@
 - 02_读前必读_符号矩阵与读公式方法.md：2.4 矩阵乘 2×3 × 3×2 与转置、
   2.6 softmax([2,1,0]) 与 [1000,999,998] 减最大值、2.7.1 词表、
   2.7.2 核心常量、2.7.3 嵌入矩阵 E（11×4，正文已列完整 44 格）。
-- 03_词表与分词.md：3.3.1–3.3.8 BPE 五轮（按正文语料与裁决规则现算）、
+- 03_词表与分词.md：3.2.4 Unigram 两种切法的概率、对数与择优、
+  3.3.1–3.3.8 BPE 五轮（按正文语料与裁决规则现算）、
   3.4.1 十一行词表、3.4.3 三条 id 序列。
 - 04_训练样本.md：4.5.1 源侧 4×4 全 1、4.5.2 目标侧 5×5 下三角、
   4.5.3 交叉 5×4 全 1、4.5.5 掩码 softmax 四位小数、
@@ -194,6 +195,35 @@ def verify_ch02_embedding_matrix() -> None:
                  "2.7.3 按 SRC_IDS 查 embedding 逐格")
 
 
+def verify_ch03_unigram_segmentation_scores() -> None:
+    """03 章 3.2.4：两种 Unigram 切法按未舍入对数求和，第二种更优。"""
+    probs_a = (0.5, 0.4, 0.6, 0.5)  # 我 / 爱 / 学习 / AI
+    probs_b = (0.3, 0.6, 0.5)       # 我爱 / 学习 / AI
+    logs_a = [math.log(p) for p in probs_a]
+    logs_b = [math.log(p) for p in probs_b]
+    score_a = math.fsum(logs_a)
+    score_b = math.fsum(logs_b)
+
+    assert_close(round(math.prod(probs_a), 4), 0.0600,
+                 "3.2.4 Unigram 第一种切法序列概率")
+    assert_close([round(x, 4) for x in logs_a],
+                 [-0.6931, -0.9163, -0.5108, -0.6931],
+                 "3.2.4 Unigram 第一种切法逐项对数")
+    assert_close(round(score_a, 4), -2.8134,
+                 "3.2.4 Unigram 第一种切法总分（未舍入求和）")
+    assert_close(round(math.prod(probs_b), 4), 0.0900,
+                 "3.2.4 Unigram 第二种切法序列概率")
+    assert_close([round(x, 4) for x in logs_b],
+                 [-1.2040, -0.5108, -0.6931],
+                 "3.2.4 Unigram 第二种切法逐项对数")
+    assert_close(round(score_b, 4), -2.4079,
+                 "3.2.4 Unigram 第二种切法总分（未舍入求和）")
+    assert_close(round(score_b - score_a, 4), 0.4055,
+                 "3.2.4 Unigram 两种切法分差")
+    assert_equal(score_b > score_a, True,
+                 "3.2.4 Unigram 动态规划选择第二种切法")
+
+
 def bpe_five_rounds():
     """按 03 章 3.3 的语料与裁决规则现算五轮 BPE。"""
     lines = [list("我爱学习AI"), list("I_love_learning_AI")]
@@ -337,6 +367,7 @@ def main() -> None:
     verify_ch02_matrix_multiply()
     verify_ch02_softmax_and_stability()
     verify_ch02_embedding_matrix()
+    verify_ch03_unigram_segmentation_scores()
     verify_ch03_bpe_five_rounds()
     verify_ch03_vocab_and_id_sequences()
     verify_ch04_three_masks()

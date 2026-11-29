@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
-"""贯通篇（第 15 章）逐站复算脚本（第 5 批补全版，配套文件，非正文）。
+"""贯通篇（第 15 章）逐站复算脚本（配套文件，非正文）。
 
 对应正文：15_贯通篇_一条数值链走到底.md 15.1–15.9（全链地图 → 反向输出层梯度）。
-第一批已实现的目标词概率表、单行 loss、整句 loss、PPL 断言全部保留；
-第三批 P0-2 订正 q=[0.1561, 0.0195]、目标概率 0.0772/0.0591 按正文锁定。
-本批补全第 1–12 站逐站断言与 --show-all 逐站打印。
+第 10 站显式计算 LN_final，第 12 站继续穿过 LN_final 的雅可比回传到 H_dec。
+目标词概率、单行 loss、整句 loss、PPL、隐状态梯度与嵌入表梯度均从同一前向链复算。
 
-正文给数范围的说明（不编造未给数值）：
-- 第 10 站只列出第 1 行 11 个 logits，未列完整 5×11 表，故只断言首行；
-- 第 12 站只列出 ∂L/∂H_dec（5×4）与 ∂L/∂E 的 3 行（id=3/7/8），
+正文给数范围的说明：
+- 第 10 站列出 LN_final 后的完整 H_out，但只列出第 1 行 11 个 logits；
+  脚本由 H_out 与 E 复算完整 logits，并只对正文给出的首行做逐格断言；
+- 第 12 站列出 ∂L/∂H_dec（5×4）与 ∂L/∂E 的 3 行（id=3/7/8），
   并明确"嵌入查表那一半梯度未走完"，故只断言已给出的部分；
 - 其余各站矩阵均由正文表格逐格录入，并尽量用前一站结果复算校验。
 
@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import math
 
+from verify_09 import W1_UNITS
 from verify_common import (
     ATOL,
     D_K,
@@ -91,15 +92,29 @@ def matmul(a, b):
             for i in range(len(a))]
 
 
+def layer_norm_row(row):
+    """最终 LN：gamma=1、beta=0、eps=1e-5，中间值不先舍入。"""
+    mu = sum(row) / len(row)
+    std = math.sqrt(sum((v - mu) ** 2 for v in row) / len(row) + 1e-5)
+    return [(v - mu) / std for v in row]
+
+
+def softmax(row):
+    m = max(row)
+    exps = [math.exp(v - m) for v in row]
+    total = sum(exps)
+    return [v / total for v in exps]
+
+
 # 15.8 逐行 softmax 后，按标签顺序取到的目标词概率（四位展示值）
-TARGET_PROBS = [0.0828, 0.1018, 0.0772, 0.0591, 0.0670]
+TARGET_PROBS = [0.0727, 0.1067, 0.0852, 0.0743, 0.0615]
 
 # 展示值口径的期望结果（正文 15.8 口径说明）
-LOSS_4DP = 2.5738        # 展示值代入
-LOSS_FULL = 2.5740       # 未舍入概率，PPL 沿用此值
-SINGLE_LOSS_4DP = 2.4913  # -ln(0.0828)，展示值
-SINGLE_LOSS_FULL = 2.4909  # 未舍入概率
-PPL_2DP = 13.12           # e^LOSS_FULL
+LOSS_4DP = 2.5421        # 展示值代入
+LOSS_FULL = 2.5424       # 从四位 H_dec 出发，后续中间值不舍入
+SINGLE_LOSS_4DP = 2.6214  # -ln(0.0727)，展示值
+SINGLE_LOSS_FULL = 2.6218  # 未舍入概率
+PPL_2DP = 12.71           # e^LOSS_FULL
 
 # ---- 第 1–2 站：15.2 位置编码与嵌入结果 ----
 PE = [
@@ -218,33 +233,41 @@ H_DEC = [
     [0.1680, -1.3241, 1.6043, 2.7166],
 ]
 
-# ---- 第 10 站：15.8 只给出第 1 行 logits（未列完整 5×11 表）----
-LOGITS_ROW1 = [-0.2189, 0.2315, 0.9744, 1.0145, 0.6748,
-               0.6629, 0.6053, 0.4437, 0.5305, 0.7236, 0.6889]
+# ---- 第 10 站：15.8 LN_final 与第 1 行 logits ----
+H_OUT = [
+    [1.1220, -1.6044, 0.3998, 0.0826],
+    [0.7084, -1.4902, -0.3061, 1.0879],
+    [0.4029, -1.5115, -0.1307, 1.2393],
+    [0.1075, -1.5087, 0.0961, 1.3050],
+    [-0.4102, -1.3924, 0.5352, 1.2674],
+]
+LOGITS_ROW1 = [-0.0557, -0.1857, -0.0557, 0.0557, 0.2169,
+               0.1839, 0.0240, -0.4248, -0.1839, 0.3526, 0.2561]
 
 # ---- 第 11 站：15.8 完整 5×11 概率表 ----
 PROB_TABLE = [
-    [0.0392, 0.0614, 0.1291, 0.1344, 0.0957, 0.0946, 0.0893, 0.0760, 0.0828, 0.1005, 0.0971],
-    [0.0438, 0.0357, 0.1473, 0.1217, 0.1178, 0.0823, 0.0911, 0.0721, 0.0969, 0.1018, 0.0895],
-    [0.0480, 0.0184, 0.1816, 0.0958, 0.1597, 0.0707, 0.0770, 0.0591, 0.1014, 0.1111, 0.0772],
-    [0.0642, 0.0189, 0.1907, 0.0736, 0.1784, 0.0686, 0.0639, 0.0591, 0.0991, 0.1148, 0.0687],
-    [0.0746, 0.0332, 0.1928, 0.0670, 0.1631, 0.0755, 0.0545, 0.0700, 0.0908, 0.1131, 0.0654],
+    [0.0826, 0.0725, 0.0826, 0.0924, 0.1085, 0.1050, 0.0895, 0.0571, 0.0727, 0.1243, 0.1128],
+    [0.1022, 0.0431, 0.1022, 0.0810, 0.1273, 0.0824, 0.0931, 0.0702, 0.1005, 0.1067, 0.0912],
+    [0.1095, 0.0436, 0.1095, 0.0742, 0.1326, 0.0808, 0.0851, 0.0724, 0.1006, 0.1064, 0.0852],
+    [0.1155, 0.0463, 0.1155, 0.0687, 0.1358, 0.0806, 0.0775, 0.0743, 0.0985, 0.1067, 0.0807],
+    [0.1233, 0.0558, 0.1233, 0.0615, 0.1360, 0.0819, 0.0661, 0.0779, 0.0925, 0.1069, 0.0745],
 ]
 
-# ---- 第 12 站：15.9 反向（只给出以下结果，嵌入侧未走完）----
-GRAD_LOGITS_ROW1 = [0.0078, 0.0123, 0.0258, 0.0269, 0.0191, 0.0189,
-                    0.0179, 0.0152, -0.1834, 0.0201, 0.0194]
+# ---- 第 12 站：15.9 反向（嵌入侧未走完）----
+GRAD_LOGITS_ROW1 = [0.0165, 0.0145, 0.0165, 0.0185, 0.0217, 0.0210,
+                    0.0179, 0.0114, -0.1855, 0.0249, 0.0226]
+GRAD_H_OUT_ROW1 = [0.0107, -0.0156, 0.0382, -0.0368]
 GRAD_H_DEC = [
-    [0.0143, -0.0098, 0.0390, -0.0323],
-    [-0.0066, 0.0290, -0.0227, 0.0126],
-    [-0.0289, 0.0064, -0.0022, 0.0381],
-    [0.0280, -0.0357, 0.0180, -0.0005],
-    [-0.0540, -0.0356, -0.0012, 0.0176],
+    [-0.0063, 0.0140, 0.0949, -0.1026],
+    [-0.0081, 0.0187, -0.0323, 0.0218],
+    [-0.0210, 0.0075, -0.0022, 0.0157],
+    [0.0138, -0.0094, 0.0083, -0.0126],
+    [-0.0171, 0.0097, 0.0040, 0.0034],
 ]
 GRAD_E_ROWS = {
-    3: [0.0953, 0.1994, -0.2172, -0.3241],
-    7: [-0.1403, 0.3176, -0.1426, -0.5022],
-    8: [-0.1647, -0.1694, -0.1254, 0.0276],
+    3: [0.1167, 0.1644, -0.0987, -0.1824],
+    7: [0.0023, 0.1965, -0.0111, -0.1877],
+    8: [-0.1912, 0.1817, -0.0711, 0.0807],
 }
 # E 的 11 行回查 5.1.4（15.2 注：复算完整权重表需回查该处）
 E_ROWS = [
@@ -257,22 +280,36 @@ E_ROWS = [
 ]
 
 
-# ==================== 第一批已有的断言（保留） ====================
+def output_forward():
+    """第 10–11 站：H_dec → LN_final → logits → softmax。"""
+    h_out = [layer_norm_row(row) for row in H_DEC]
+    logits = [[sum(h_out[t][k] * E_ROWS[j][k] for k in range(D_MODEL))
+               for j in range(V)] for t in range(5)]
+    probs = [softmax(row) for row in logits]
+    return h_out, logits, probs
+
+
+# ==================== 已有的基础断言 ====================
 def verify_target_probs() -> None:
-    """对应 15.8 目标词概率表：断言第 3/4/5 位的目标概率（P0-2 修正联动）。"""
-    assert_close(TARGET_PROBS[2], 0.0772, "第 3 位 learning(id=10)")
-    assert_close(TARGET_PROBS[3], 0.0591, "第 4 位 AI(id=7)")
-    assert_close(TARGET_PROBS[4], 0.0670, "第 5 位 <EOS>(id=3)")
+    """对应 15.8 目标词概率表：断言第 3/4/5 位的目标概率。"""
+    assert_close(TARGET_PROBS[2], 0.0852, "第 3 位 learning(id=10)")
+    assert_close(TARGET_PROBS[3], 0.0743, "第 4 位 AI(id=7)")
+    assert_close(TARGET_PROBS[4], 0.0615, "第 5 位 <EOS>(id=3)")
     assert len(TARGET_PROBS) == len(LABEL_IDS) == 5, "目标概率与标签长度必须一致"
 
 
 def verify_loss() -> None:
-    """对应 15.8 式：用表中四位展示值代入，得 2.5738。"""
+    """对应 15.8：展示值 loss=2.5421，后续中间值不舍入时 loss=2.5424。"""
     loss = -sum(math.log(p) for p in TARGET_PROBS) / len(TARGET_PROBS)
     assert_close(loss, LOSS_4DP, "loss（展示值口径）")
     single = -math.log(TARGET_PROBS[0])
-    assert_close(single, SINGLE_LOSS_4DP, "第 1 站单行 loss（展示值口径）")
-    assert round(math.exp(LOSS_FULL), 2) == PPL_2DP, "PPL 应沿用未舍入 loss=2.5740"
+    assert_close(single, SINGLE_LOSS_4DP, "第 1 个位置单行 loss（展示值口径）")
+    _, _, probs = output_forward()
+    full_targets = [probs[t][LABEL_IDS[t]] for t in range(5)]
+    full_loss = -sum(math.log(p) for p in full_targets) / 5
+    assert_close(full_loss, LOSS_FULL, "loss（后续中间值不舍入）")
+    assert_close(-math.log(full_targets[0]), SINGLE_LOSS_FULL, "第 1 个位置单行 loss（未舍入）")
+    assert round(math.exp(full_loss), 2) == PPL_2DP, "PPL 应沿用未舍入 loss=2.5424"
 
 
 # ==================== 第 5 批补全：逐站断言 ====================
@@ -341,8 +378,16 @@ def verify_station_5_residual() -> None:
 
 
 def verify_station_6_encoder_ffn() -> None:
-    """15.4 第 6 站：FFN 单元 z1、V1、F1 与编码器输出 Y=X1+F1。"""
-    assert_close(Z1_FIRST, 0.3575, "15.4 '我'行第 1 个中间单元 z1")
+    """15.4 第 6 站：由当前 V1 复算 ReLU 负数，再核对 F1 与 Y。"""
+    z_rows = [[sum(x * w for x, w in zip(row, unit[:4])) + unit[4]
+               for unit in W1_UNITS] for row in V1_LN2]
+    negative_units = [[j + 1 for j, value in enumerate(z_row) if value < 0]
+                      for z_row in z_rows]
+    assert_close(z_rows[0][0], Z1_FIRST, "15.4 由 V1 复算‘我’行第 1 个中间单元 z1")
+    assert_equal(negative_units[0], [4, 5, 8, 11, 12, 14, 15],
+                 "15.4 ‘我’行被 ReLU 关掉的 7 个单元")
+    assert_equal([len(row) for row in negative_units], [7, 7, 10, 6],
+                 "15.4 四行 ReLU 负数个数 7/7/10/6")
     assert_close(V1_LN2[0], [-1.0996, 0.7150, -0.8579, 1.2424], "15.4 V1 首行")
     y = [[round4(X1[r][c] + F1[r][c]) for c in range(D_MODEL)] for r in range(4)]
     assert_tail_close(y, Y_ENC, "15.4 Y=X1+F1 全表（末位尾差）")
@@ -383,61 +428,87 @@ def verify_station_9_decoder_ffn() -> None:
 
 
 def verify_station_10_logits() -> None:
-    """15.8 第 10 站：正文只列第 1 行 11 个 logits，故只断言该行。"""
+    """15.8 第 10 站：从 H_dec 复算 LN_final、H_out 与首行 logits。"""
+    h_out, logits, _ = output_forward()
+    assert_close([[round4(v) for v in row] for row in h_out], H_OUT,
+                 "15.8 LN_final 后 H_out 全表")
     assert_equal(len(LOGITS_ROW1), V, "15.8 第 1 行 11 个 logits")
-    assert_close(LOGITS_ROW1, [-0.2189, 0.2315, 0.9744, 1.0145, 0.6748,
-                               0.6629, 0.6053, 0.4437, 0.5305, 0.7236, 0.6889],
+    assert_close([round4(v) for v in logits[0]], LOGITS_ROW1,
                  "15.8 第 1 行 logits 逐格")
-    assert_equal(max(range(V), key=lambda j: LOGITS_ROW1[j]), 3,
-                 "15.8 行内最大是 id=3 <EOS>")
-    assert_close(LOGITS_ROW1[8], 0.5305, "15.8 正确词 id=8 I 的打分")
-    assert_close(LOGITS_ROW1[3], 1.0145, "15.8 <EOS> 的打分")
+    assert_equal(max(range(V), key=lambda j: logits[0][j]), 9,
+                 "15.8 行内最大是 id=9 love")
+    assert_close(round4(logits[0][8]), -0.1839, "15.8 正确词 id=8 I 的打分")
+    assert_close(round4(logits[0][9]), 0.3526, "15.8 love 的打分")
 
 
 def verify_probability_table() -> None:
-    """对应 15.8 逐行 softmax 表：每行 11 个数，行和容差 1e-3（第 5 批补全全表）。"""
+    """对应 15.8 逐行 softmax 表：由 logits 复算，行和容差 1e-3。"""
+    _, _, probs = output_forward()
+    computed = [[round4(v) for v in row] for row in probs]
+    assert_close(computed, PROB_TABLE, "15.8 由 logits 复算完整概率表")
     assert_equal(len(PROB_TABLE), 5, "15.8 概率表 5 行")
     assert_equal(len(PROB_TABLE[0]), V, "15.8 概率表 11 列")
     row_sums(PROB_TABLE, "15.8 行和")
     assert_close(PROB_TABLE[0][8], TARGET_PROBS[0], "15.8 第 1 位目标概率")
     assert_close(PROB_TABLE[1][9], TARGET_PROBS[1], "15.8 第 2 位目标概率")
-    assert_close(PROB_TABLE[2][10], TARGET_PROBS[2], "15.8 第 3 位目标概率（P0-2）")
-    assert_close(PROB_TABLE[3][7], TARGET_PROBS[3], "15.8 第 4 位目标概率（P0-2）")
+    assert_close(PROB_TABLE[2][10], TARGET_PROBS[2], "15.8 第 3 位目标概率")
+    assert_close(PROB_TABLE[3][7], TARGET_PROBS[3], "15.8 第 4 位目标概率")
     assert_close(PROB_TABLE[4][3], TARGET_PROBS[4], "15.8 第 5 位目标概率")
 
 
 def verify_station_11_softmax_and_loss() -> None:
-    """15.8 第 11 站：概率与 loss 的双口径（演示值 2.5738 / 未舍入 2.5740）。"""
+    """15.8 第 11 站：概率与 loss 的双口径（展示 2.5421 / 未舍入 2.5424）。"""
     verify_target_probs()
     verify_probability_table()
     verify_loss()
     picked = [PROB_TABLE[t][LABEL_IDS[t]] for t in range(5)]
     assert_close(picked, TARGET_PROBS, "15.8 按标签逐列取目标概率")
     assert_close(-sum(math.log(p) for p in TARGET_PROBS) / 5, LOSS_4DP,
-                 "15.8 展示值口径 loss=2.5738")
-    assert_close(LOSS_FULL, 2.5740, "15.8 未舍入口径 loss=2.5740")
-    assert_close(SINGLE_LOSS_FULL, 2.4909, "15.8 第 1 站全精度单行 loss")
-    assert_close(round(math.exp(LOSS_FULL), 2), PPL_2DP, "15.8 PPL=13.12")
-    assert_close(round(math.exp(LOSS_FULL), 2) - V, 2.12, "15.8 PPL 比均匀基线 11 高 2.12")
+                 "15.8 展示值口径 loss=2.5421")
+    _, _, probs = output_forward()
+    full_targets = [probs[t][LABEL_IDS[t]] for t in range(5)]
+    full_loss = -sum(math.log(p) for p in full_targets) / 5
+    assert_close(full_loss, LOSS_FULL, "15.8 未舍入口径 loss=2.5424")
+    assert_close(-math.log(full_targets[0]), SINGLE_LOSS_FULL, "15.8 第 1 个位置未舍入单行 loss")
+    assert_close(round(math.exp(full_loss), 2), PPL_2DP, "15.8 PPL=12.71")
+    assert_close(round(math.exp(full_loss), 2) - V, 1.71, "15.8 PPL 比均匀基线 11 高 1.71")
 
 
 def verify_station_12_backprop() -> None:
-    """15.9 第 12 站：∂L/∂logits、∂L/∂H_dec、∂L/∂E 三行；嵌入侧未走完。"""
-    grad = [[(PROB_TABLE[t][j] - (1 if j == LABEL_IDS[t] else 0)) / 5
+    """15.9 第 12 站：logits → H_out → 穿过 LN_final → H_dec，并求 E 梯度。"""
+    h_out, _, probs = output_forward()
+    grad = [[(probs[t][j] - (1 if j == LABEL_IDS[t] else 0)) / 5
              for j in range(V)] for t in range(5)]
     assert_close([round4(v) for v in grad[0]], GRAD_LOGITS_ROW1,
                  "15.9 第 1 行 ∂L/∂logits 逐格")
-    assert_close(GRAD_LOGITS_ROW1[8], -0.1834, "15.9 正确词那格为负")
+    assert_close(GRAD_LOGITS_ROW1[8], -0.1855, "15.9 正确词那格为负")
     assert_close(round4(sum(GRAD_LOGITS_ROW1)), 0.0000, "15.9 第 1 行梯度和为 0")
-    et = [[E_ROWS[j][i] for i in range(D_MODEL)] for j in range(V)]
-    dh = matmul(grad, et)
-    assert_close([[round4(v) for v in row] for row in dh], GRAD_H_DEC,
-                 "15.9 ∂L/∂H_dec 全表（(5×11)(11×4)=5×4）")
+
+    grad_h_out = matmul(grad, E_ROWS)
+    assert_close([round4(v) for v in grad_h_out[0]], GRAD_H_OUT_ROW1,
+                 "15.9 第 1 行 ∂L/∂H_out")
+    grad_h_dec = []
+    for t in range(5):
+        x = H_DEC[t]
+        xhat = h_out[t]
+        g = grad_h_out[t]
+        mu = sum(x) / D_MODEL
+        std = math.sqrt(sum((v - mu) ** 2 for v in x) / D_MODEL + 1e-5)
+        gbar = sum(g) / D_MODEL
+        gxbar = sum(g[k] * xhat[k] for k in range(D_MODEL)) / D_MODEL
+        dx = [(g[k] - gbar - xhat[k] * gxbar) / std for k in range(D_MODEL)]
+        grad_h_dec.append(dx)
+        assert_close(sum(dx), 0.0, f"15.9 第 {t + 1} 行 LN 反向梯度和为 0")
+        assert_close(sum(dx[k] * xhat[k] for k in range(D_MODEL)), 0.0,
+                     f"15.9 第 {t + 1} 行 LN 反向梯度与 H_out 正交")
+    assert_close([[round4(v) for v in row] for row in grad_h_dec], GRAD_H_DEC,
+                 "15.9 穿过 LN_final 后 ∂L/∂H_dec 全表")
+
     gt = [[grad[t][j] for t in range(5)] for j in range(V)]
-    de = matmul(gt, H_DEC)
+    de = matmul(gt, h_out)
     for key in (3, 7, 8):
         assert_tail_close([round4(v) for v in de[key]], GRAD_E_ROWS[key],
-                          f"15.9 ∂L/∂E 第 {key} 行（末位尾差；只列了 3 行）")
+                          f"15.9 ∂L/∂E 第 {key} 行（只列了 3 行）")
     assert_equal(len(GRAD_E_ROWS), 3, "15.9 正文只给出 id=3/7/8 三行")
 
 
@@ -446,7 +517,7 @@ def fmt_matrix(matrix) -> str:
 
 
 def show_all() -> None:
-    print("=== 贯通篇逐站打印（第 5 批补全：第 1–12 站）===")
+    print("=== 贯通篇逐站打印（第 1–12 站，含 LN_final）===")
     print(describe_baseline())
     print("\n[1] 分词与 id（15.2）")
     print("  源句:", SRC_IDS, [ID2TOKEN[i] for i in SRC_IDS])
@@ -472,25 +543,27 @@ def show_all() -> None:
     print("  A2=", fmt_matrix(A2), " H2=", fmt_matrix(H2))
     print("[9] 解码器 FFN（15.7）F2=", fmt_matrix(F2))
     print("  H_dec=", fmt_matrix(H_DEC))
-    print("[10] 输出层打分（15.8；正文只列第 1 行）")
+    print("[10] LN_final → 输出层打分（15.8；正文只列第 1 行 logits）")
+    print("  H_out=", fmt_matrix(H_OUT))
     print("  logits[1]=", LOGITS_ROW1)
     print("[11] softmax 与交叉熵（15.8）")
     print("  5×11 概率表=", fmt_matrix(PROB_TABLE))
     for i, (label_id, p) in enumerate(zip(LABEL_IDS, TARGET_PROBS), 1):
         print(f"  第 {i} 位 {ID2TOKEN[label_id]:<9s} id={label_id:<2d} 目标概率={p:.4f}")
     print(f"  loss(展示值)={LOSS_4DP:.4f}  loss(未舍入)={LOSS_FULL:.4f}  PPL={PPL_2DP:.2f}")
-    print(f"  第 1 站单行 loss(展示值)={-math.log(TARGET_PROBS[0]):.4f}  (未舍入)={SINGLE_LOSS_FULL:.4f}")
+    print(f"  第 1 个位置单行 loss(展示值)={-math.log(TARGET_PROBS[0]):.4f}  (未舍入)={SINGLE_LOSS_FULL:.4f}")
     print("[12] 反向第一段（15.9；嵌入侧未走完）")
     print("  ∂L/∂logits[1]=", GRAD_LOGITS_ROW1)
-    print("  ∂L/∂H_dec=", fmt_matrix(GRAD_H_DEC))
+    print("  ∂L/∂H_out[1]=", GRAD_H_OUT_ROW1)
+    print("  ∂L/∂H_dec（穿过 LN_final）=", fmt_matrix(GRAD_H_DEC))
     print("  ∂L/∂E（正文仅列 id=3/7/8 三行）:")
     for key, row in GRAD_E_ROWS.items():
         print(f"    id={key} {ID2TOKEN[key]:<5s} {row}")
-    print("\n[未实现/正文未列] 完整 5×11 logits 表、嵌入查表侧回传梯度：按 15.8/15.9 说明不编造。")
+    print("\n[覆盖边界] 正文未列完整 5×11 logits 表，脚本由 H_out 与 E 复算；嵌入查表侧回传梯度未展开。")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="贯通篇逐格复算（第 5 批补全）")
+    parser = argparse.ArgumentParser(description="贯通篇逐格复算（含 LN_final 及其反向）")
     parser.add_argument("--show-all", action="store_true", help="逐站打印全部已实现数值")
     args = parser.parse_args()
 
