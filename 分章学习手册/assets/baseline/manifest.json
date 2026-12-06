@@ -1,0 +1,87 @@
+{
+ "ch01": {
+  "file": "01_全景_一句话走完Transformer.md",
+  "sha256": "c05e563c92f3b5aa803a2ae153be058b0c705b99fdc317e2484ce84c93087dd2",
+  "lines": 607
+ },
+ "ch02": {
+  "file": "02_读前必读_符号矩阵与读公式方法.md",
+  "sha256": "482565bc421a9516f5dc792b1b395d10d3ddabc281b24fe7b742a7960d6398c0",
+  "lines": 855
+ },
+ "ch03": {
+  "file": "03_词表与分词.md",
+  "sha256": "b5aa9abb2e0e7cd8c1b4743a2e84506a5acbd76d83171f3c87fea0c28cb01ae6",
+  "lines": 1028
+ },
+ "ch04": {
+  "file": "04_训练样本.md",
+  "sha256": "ee7c67efda08a53c6de19794909d0020617a8e30c3d166adb5318bcf092ca63f",
+  "lines": 884
+ },
+ "ch05": {
+  "file": "05_嵌入与位置编码.md",
+  "sha256": "ab9dd57392ffc606b689c46f4d37c7b922bcc6f161ea328033359f1cb2fc782b",
+  "lines": 1194
+ },
+ "ch06": {
+  "file": "06_单头注意力.md",
+  "sha256": "d25cffa3401863f3d9422f2e48c4825a20c25a8e6aae9ea6b85eda51529f0604",
+  "lines": 1534
+ },
+ "ch07": {
+  "file": "07_多头注意力与省KV.md",
+  "sha256": "531a4e061edd1711e71a339ee45842f943408ed2e23a7383d65af8a512cd69a3",
+  "lines": 1086
+ },
+ "ch08": {
+  "file": "08_残差与归一化.md",
+  "sha256": "cccdad2bf3ee15bae050f7f0a3fada8b071c7aaf3fe67c63c6a75980f48195ab",
+  "lines": 1571
+ },
+ "ch09": {
+  "file": "09_前馈网络与MoE.md",
+  "sha256": "4e1a523d590f62d850e549180936f718f8d36e8fa9f858e6bea2b0f3bbcf68ec",
+  "lines": 1105
+ },
+ "ch10": {
+  "file": "10_堆叠_编码器与解码器.md",
+  "sha256": "746b9df4229ef02b7a1ddf9403e7c3c39d06d4dc81c0c902c32b83e0a2eb5f90",
+  "lines": 989
+ },
+ "ch11": {
+  "file": "11_输出层与损失.md",
+  "sha256": "8b6e66b5f5e0287202f3d8bc66cfa0230e0f451a63c5b65c29129b5d0e86c6b7",
+  "lines": 936
+ },
+ "ch12": {
+  "file": "12_训练_反向传播与并行.md",
+  "sha256": "cfcf34c95a1bfd75a8b2f76369e933abc9019a4be1ccb18f11acc127f94bbf82",
+  "lines": 1865
+ },
+ "ch13": {
+  "file": "13_微调与对齐.md",
+  "sha256": "df995ed2ede6f64cf6d2f26d3b4c836dde4f8cb09b580c66b268815baaa15e63",
+  "lines": 1404
+ },
+ "ch14": {
+  "file": "14_推理部署与全书复盘.md",
+  "sha256": "7258dd98541212463376fc74af1079c3710c11ba4453fe3f68bef2a90daf38b2",
+  "lines": 1219
+ },
+ "ch15": {
+  "file": "15_贯通篇_一条数值链走到底.md",
+  "sha256": "96265edf13da9b3590967fc9af10b14af0e4eca9c74b04adf7ab8df4b7784153",
+  "lines": 413
+ },
+ "ch16": {
+  "file": "16_数据_能力上限的另一半.md",
+  "sha256": "887d4fbec180879008d1a890aefee6ab22dc934e4165b96ec19b3738cffe6967",
+  "lines": 336
+ },
+ "appA": {
+  "file": "附录A_代码实战.md",
+  "sha256": "5d2b499d7669221ebd515e234f376e56fd1fc36b66914296ad73222ec7881cc1",
+  "lines": 313
+ }
+}

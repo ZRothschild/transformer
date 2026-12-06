@@ -128,6 +128,24 @@ def main() -> None:
        f"附录每个小节都有目录条目（{len(toc_into_app)} vs {len(app_anchors)}）")
     ok(text.rstrip().endswith("不要只改单处。"), "书末即附录 A 结尾（无残章）")
 
+    print("\nK. P0 回归断言")
+    for label, cond in [
+        ("14.4.9 多数投票反例保留", "反而低于单次的 $0.4$" in text),
+        ("14.4.9 无英文残留 Already", "Already" not in text),
+        ("13.6.4 DPO 保留 1/2 口径", "两组损失的**平均**" in text and "差一倍" in text),
+        ("附录 A.4 频率档为 2 档", "$d=4$ 的 2 档" in text),
+        ("附录 A.4 无 4 档残留", "4 档" not in text),
+        ("证据档定义与正文一致（八档）",
+         "## 2.8 八档证据标注与版式说明" in text and "证据分八档" in text),
+        ("11.8.2 平滑求和舍入已说明", "精确和为 1" in text),
+    ]:
+        ok(cond, label)
+    t15 = (BASE / "15_贯通篇_一条数值链走到底.md").read_text(encoding="utf-8")
+    ok("12.4.6" not in t15, "第 15 章无错误引用 12.4.6")
+    ok("### 题 1｜从 id 到 loss" in t15, "第 15 章面试题为 H3 闭合格式")
+    t04 = (BASE / "04_训练样本.md").read_text(encoding="utf-8")
+    ok("源侧没有因果性" in t04, "04 章组合掩码源侧双向可见")
+
     print("\n" + "=" * 56)
     if fails:
         print(f"审计结果：{len(fails)} 项未通过")
